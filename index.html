@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>指導案プロンプト作成</title>
+<meta name="claude:search" content="学習指導案を生成AIに書かせるためのプロンプトを、フォームに授業の情報を入力して組み立てるツール。細案か略案かを選び、基本情報・単元・本時・実態の順に入力すると、役割・前提情報・条件・出力形式・出力前チェックを備えたプロンプトと、穴埋め用のWordテンプレートができる。黒板の緑を基調にした1列のウィザード画面。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=BIZ+UDPMincho:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 職員室で使う、落ち着いた実務の道具
+   IDEA: 黒板と、赤ペンを入れる前の指導案用紙
+   PICTURE: ウィザードそのもの。ねらいの1文とプロンプトを印刷物の紙のように見せる
+   COLOUR/TYPE: 黒板の深緑・チョークの白・赤ペンの朱。BIZ UDPゴシック＋BIZ UDP明朝
+   LAYOUT: 上に黒板の帯と工程、下に1列のフォーム、最後に大きな紙のプロンプト */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3ee,#111613);--paper:light-dark(#fff,#1a201d);--ink:light-dark(#1b201d,#e8ebe7);--mute:light-dark(#5a635c,#a2aca5);--line:light-dark(#d6d9d2,#35413b);--board:#1f4a39;--board2:#173a2c;--chalk:#f2f0e6;--red:light-dark(#c2361c,#ff8466);--soft:light-dark(#eaf1ec,#1d2924);--warn:light-dark(#fff4e5,#2e2416);--warnl:light-dark(#e3a24a,#a8762d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "BIZ UDPGothic","Hiragino Sans","Yu Gothic",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"BIZ UDPMincho","Hiragino Mincho ProN","Yu Mincho",serif;line-height:1.25;text-wrap:balance;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--board);color:var(--chalk);padding:22px max(5vw,16px) 0;background-image:radial-gradient(120% 140% at 10% 0%,#2a5c48 0,transparent 60%),linear-gradient(var(--board),var(--board2))}
+.top .in{max-width:860px;margin:0 auto}
+.brand{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;justify-content:space-between}
+.brand h1{font-size:clamp(24px,4vw,34px);font-weight:700;letter-spacing:.02em}
+.brand p{margin:4px 0 0;color:#cfd8cf;font-size:14px}
+.tbtn{display:flex;gap:8px;flex-wrap:wrap}
+.tbtn button{background:transparent;border:1px solid #8fae9d;color:var(--chalk);border-radius:6px;padding:8px 12px;min-height:40px;cursor:pointer;font-size:14px}
+.tbtn button:hover{background:#ffffff14}
+.steps{display:flex;gap:4px;margin-top:18px;overflow-x:auto;scrollbar-width:none}
+.steps button{flex:1 0 auto;background:transparent;border:0;border-bottom:3px solid transparent;color:#b9c8bd;padding:10px 10px 12px;cursor:pointer;font-size:14px;white-space:nowrap}
+.steps button b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1.5px solid currentColor;font-size:12px;margin-right:6px}
+.steps button[aria-current=step]{color:var(--chalk);border-bottom-color:var(--chalk)}
+.steps button.done b{background:#cfd8cf;color:var(--board);border-color:#cfd8cf}
+.steps button[hidden]{display:none}
+.note{max-width:860px;margin:0 auto;padding:10px max(5vw,16px) 0;font-size:13.5px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 18px}
+.note span::before{content:"！";color:var(--red);font-weight:700;margin-right:4px}
+details.help{max-width:860px;margin:10px auto 0;padding:0 max(5vw,16px)}
+details.help summary{cursor:pointer;font-size:14px;color:var(--mute);min-height:32px}
+details.help div{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:14px 18px;font-size:14.5px}
+details.help ol{margin:0;padding-left:1.4em}
+</style>
+<header class="top">
+ <div class="in">
+  <div class="brand">
+   <div><h1>指導案プロンプト作成</h1><p>入力した授業の情報から、生成AIに学習指導案を書かせるプロンプトを組み立てます。</p></div>
+   <div class="tbtn"><button type="button" id="sampleBtn">サンプルを読み込む</button><button type="button" id="resetBtn">新しく作る</button></div>
+  </div>
+  <nav class="steps" id="steps" aria-label="入力の手順"></nav>
+ </div>
+</header>
+<div class="note"><span>AIの出力は下書きです。授業者が必ず確認・修正してください。</span><span>児童生徒の氏名など、個人が特定される情報は入力しないでください。</span></div>
+<details class="help"><summary>使い方と注意事項</summary><div>
+ <ol>
+  <li>最初に、使う人（教育実習生・学生／現職教員）と、作るもの（学習指導案／評価規準・ルーブリック）を選びます。</li><li>学習指導案では、細案か略案かを選び、基本情報・単元・本時・実態の順に入力します。空欄があっても先へ進めます。評価規準・ルーブリックでは、もとにする指導案と作り方を選びます。</li>
+  <li>最後の画面でプロンプトを確認し、必要なら書き換えてコピーします。</li>
+  <li>穴埋め用のWordテンプレートをダウンロードし、プロンプトと一緒にAI（ChatGPT・Claude・Geminiなど）に添付して送ります。教科書の写真を使う設定にした場合は、写真も一緒に添付します。Wordを読み書きできるAIを使ってください。</li>
+  <li>直してほしい所があれば、同じ会話で追加の指示を出して練り直します。</li>
+ </ol>
+ <p style="margin:10px 0 0">入力内容はこの端末のブラウザの中だけに保存され、外部には送信されません。学校や大学の生成AI利用ルールに従って使ってください。</p>
+</div></details>
+
+<style>
+main{max-width:860px;margin:0 auto;padding:22px max(5vw,16px) 64px}
+section.st{display:none}section.st.on{display:block}
+.st>h2{font-size:clamp(24px,3.4vw,30px);margin-bottom:6px}
+.lead{color:var(--mute);margin:0 0 22px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:20px clamp(16px,3vw,26px);margin-bottom:16px}
+.card>h3{font-size:19px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px 16px}
+.f{display:flex;flex-direction:column;gap:5px}
+.f.w{grid-column:1/-1}
+label.l,.l{font-weight:700;font-size:15px}
+.req{color:var(--red);font-size:12px;font-weight:700;margin-left:6px;white-space:nowrap}
+.opt{color:var(--mute);font-size:12px;margin-left:6px;white-space:nowrap}
+.hint{font-size:13.5px;color:var(--mute)}
+input[type=text],input[type=number],select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px 12px;font-size:16px;min-height:46px}
+textarea{min-height:96px;resize:vertical;line-height:1.6}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid color-mix(in srgb,var(--red) 55%,transparent);outline-offset:1px}
+.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.inline input{width:6.5em}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg label{position:relative;cursor:pointer}
+.seg input{position:absolute;opacity:0;inset:0}
+.seg input+span{display:block;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px 16px;min-height:44px}
+.seg input:checked+span{border-color:var(--board);background:var(--soft);box-shadow:inset 0 0 0 1.5px var(--board);font-weight:700}
+:root[data-theme=dark] .seg input:checked+span{border-color:#8fc1a7;box-shadow:inset 0 0 0 1.5px #8fc1a7}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .seg input:checked+span{border-color:#8fc1a7;box-shadow:inset 0 0 0 1.5px #8fc1a7}}
+.pii{display:none;font-size:13.5px;background:var(--warn);border-left:4px solid var(--warnl);padding:6px 10px;border-radius:4px}
+.pii.on{display:block}
+.kind{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.kind label{position:relative;cursor:pointer;display:block}
+.kind input{position:absolute;opacity:0}
+.kind .k{display:block;height:100%;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px 22px}
+.kind .k h3{font-size:22px;margin-bottom:6px}
+.kind .k p{margin:0;color:var(--mute);font-size:14.5px}
+.kind .k ul{margin:10px 0 0;padding-left:1.2em;font-size:14px}
+.kind input:checked+.k{border-color:var(--board);box-shadow:inset 0 0 0 2px var(--board);background:var(--soft)}
+.kind input:focus-visible+.k{outline:3px solid color-mix(in srgb,var(--red) 55%,transparent)}
+</style>
+<main>
+<section class="st" data-step="0">
+ <h2>はじめに</h2>
+ <p class="lead">使う人と、作るものを選びます。</p>
+ <div class="card">
+  <div class="f"><span class="l">使う人</span><div class="seg"><label><input type="radio" name="user" value="student" data-k="user"><span>教育実習生・学生</span></label><label><input type="radio" name="user" value="teacher" data-k="user"><span>現職教員</span></label></div><span class="hint" id="userHint"></span></div>
+  <div class="f" style="margin-top:16px"><span class="l">作るもの</span><div class="seg"><label><input type="radio" name="mode" value="plan" data-k="mode"><span>学習指導案</span></label><label><input type="radio" name="mode" value="rubric" data-k="mode"><span>評価規準・ルーブリック</span></label></div><span class="hint">評価規準・ルーブリックは、手元にある指導案をAIに渡して作らせます。</span></div>
+ </div>
+ <div id="kindBox">
+ <h3 style="font-size:20px;margin:22px 0 12px">どちらの指導案を作りますか</h3>
+ <div class="kind">
+  <label><input type="radio" name="kind" value="saian" data-k="kind"><span class="k"><h3>細案</h3><p>研究授業・実習の本番向けの詳しい指導案</p><ul><li>１ 単元名</li><li>２ 指導の立場（単元観・児童観・指導観）</li><li>３ 単元指導計画</li><li>４ 本時のねらい</li><li>５ 本時の展開</li></ul></span></label>
+  <label><input type="radio" name="kind" value="ryakuan" data-k="kind"><span class="k"><h3>略案</h3><p>模擬授業や日々の授業向けの、本時の展開が中心の指導案</p><ul><li>１ 単元名</li><li>２ 本時のねらい</li><li>３ 本時の展開</li></ul></span></label>
+ </div>
+ </div>
+</section>
+
+<section class="st" data-step="6">
+ <h2>評価規準・ルーブリックの設定</h2>
+ <p class="lead">手元の指導案をもとに、評価規準とルーブリックをAIに作らせるプロンプトを作ります。</p>
+ <div class="card">
+  <h3>もとにする指導案</h3>
+  <div class="grid">
+   <div class="f w"><span class="l">指導案の渡し方</span><div class="seg"><label><input type="radio" name="rbsrc" value="attach" data-k="rb.src"><span>ファイルを添付する</span></label><label><input type="radio" name="rbsrc" value="paste" data-k="rb.src"><span>本文を貼り付ける</span></label></div><span class="hint">Word・PDF・写真など、どの形式の指導案でもかまいません。名前など個人が特定される情報が含まれていないか確かめてから渡します。</span></div>
+   <div class="f w" id="rbPaste"><label class="l" for="rbText">指導案の本文<span class="req">必須</span></label><textarea id="rbText" data-k="rb.text" style="min-height:180px" placeholder="指導案の本文をここに貼り付けます。"></textarea></div>
+   <div class="f w"><span class="l">学校種</span><div class="seg" id="schoolSeg2"></div></div>
+   <div class="f w"><label class="l" for="rbInfo">学年・教科・単元名<span class="opt">任意</span></label><input type="text" id="rbInfo" data-k="rb.info" placeholder="例：中学校3年 技術・家庭（技術分野）「情報の技術」"><span class="hint">指導案から読み取れる場合は空欄でかまいません。</span></div>
+  </div>
+ </div>
+ <div class="card">
+  <h3>作り方</h3>
+  <div class="grid">
+   <div class="f w"><span class="l">対象</span><div class="seg"><label><input type="radio" name="rbscope" value="honji" data-k="rb.scope"><span>本時</span></label><label><input type="radio" name="rbscope" value="unit" data-k="rb.scope"><span><span data-lbl="unit">単元</span>全体</span></label></div></div>
+   <div class="f w"><span class="l">観点</span>
+    <label class="chk"><input type="checkbox" data-k="rb.v0"><span>知識・技能</span></label>
+    <label class="chk"><input type="checkbox" data-k="rb.v1"><span>思考・判断・表現</span></label>
+    <label class="chk"><input type="checkbox" data-k="rb.v2"><span>主体的に学習に取り組む態度</span></label></div>
+   <div class="f w"><span class="l">段階</span><div class="seg"><label><input type="radio" name="rblv" value="3" data-k="rb.levels"><span>3段階（A・B・C）</span></label><label><input type="radio" name="rblv" value="4" data-k="rb.levels"><span>4段階（S・A・B・C）</span></label></div></div>
+   <div class="f w"><span class="l">形式</span><div class="seg"><label><input type="radio" name="rbstyle" value="rubric" data-k="rb.style"><span>ルーブリック表（観点×段階）</span></label><label><input type="radio" name="rbstyle" value="kijun" data-k="rb.style"><span>評価規準と判断の目安（Bを基準に）</span></label></div><span class="hint" id="rbStyleHint"></span></div>
+   <div class="f w"><span class="l">あわせて作るもの</span>
+    <label class="chk"><input type="checkbox" data-k="rb.method"><span>評価する場面と評価方法</span></label>
+    <label class="chk"><input type="checkbox" data-k="rb.self"><span><span data-lbl="ji">児童</span>用の自己評価ルーブリック（平易な言葉）</span></label></div>
+   <div class="f w"><span class="l">受け取り方</span><div class="seg"><label><input type="radio" name="rbout" value="chat" data-k="rb.out"><span>回答の中に表で示す</span></label><label><input type="radio" name="rbout" value="word" data-k="rb.out"><span>Wordファイルで返す</span></label></div></div>
+   <div class="f w"><label class="l" for="rbNote">重点を置きたいこと・補足<span class="opt">任意</span></label><textarea id="rbNote" data-k="rb.note" placeholder="例：思考・判断・表現は、交流後の振り返りの記述で見取りたい。"></textarea></div>
+  </div>
+ </div>
+</section>
+
+<section class="st" data-step="1">
+ <h2>基本情報</h2>
+ <p class="lead">表題と基本情報の欄に入る内容です。日時などは空欄でも、指導案に欄は残ります。</p>
+ <div class="card"><div class="grid">
+  <div class="f w"><span class="l">学校種<span class="req">必須</span></span><div class="seg" id="schoolSeg"></div></div>
+  <div class="f"><label class="l" for="grade">学年<span class="req">必須</span></label><select id="grade" data-k="grade"></select></div>
+  <div class="f"><label class="l" for="subject">教科<span class="req">必須</span></label><select id="subject" data-k="subject"></select></div>
+  <div class="f" id="kamokuF" hidden><label class="l" for="kamokuSel">科目<span class="req">必須</span></label><select id="kamokuSel"></select><input type="text" id="kamoku" data-k="kamoku" placeholder="科目名を入力（例：情報Ⅰ）" aria-label="科目名" hidden><span class="hint">一覧にない科目は「その他（直接入力）」を選んで入力します。</span></div>
+  <div class="f w"><label class="l" for="unitName"><span data-lbl="unit">単元</span>名<span class="req">必須</span></label><input type="text" id="unitName" data-k="unitName" placeholder="例：長さ"><span class="hint">内容のまとまりの名前ではなく、教科書や授業で使う具体的な名前を書きます。</span></div>
+  <div class="f"><span class="l">時数と本時の位置<span class="req">必須</span></span><div class="inline">全<input type="number" min="1" max="60" data-k="hours" aria-label="単元の時数">時間中の第<input type="number" min="1" max="60" data-k="current" aria-label="本時は第何時">時</div></div>
+  <div class="f"><label class="l" for="cls">組<span class="opt">任意</span></label><input type="text" id="cls" data-k="cls" placeholder="例：1"></div>
+  <div class="f w"><label class="l" for="date">日時<span class="opt">任意</span></label><input type="text" id="date" data-k="date" placeholder="例：令和9年1月20日（水）第3校時"></div>
+  <div class="f"><label class="l" for="place">場所<span class="opt">任意</span></label><input type="text" id="place" data-k="place" placeholder="例：2年1組教室"></div>
+  <div class="f"><label class="l" for="teacher">授業者<span class="opt">任意</span></label><input type="text" id="teacher" data-k="teacher"></div>
+  <div class="f"><label class="l" for="mentor">指導教諭<span class="opt">任意</span></label><input type="text" id="mentor" data-k="mentor"></div>
+ </div></div>
+</section>
+
+<section class="st" data-step="2">
+ <h2><span data-lbl="unit">単元</span>の情報</h2>
+ <p class="lead" id="lead2">単元の目標と評価規準、時間ごとの計画を入力します。空欄の項目はAIに考えさせることもできます。</p>
+ <div class="card">
+  <div class="f"><label class="l" for="unitGoal"><span data-lbl="unit">単元</span>目標<span class="req" id="goalReq">必須</span></label><textarea id="unitGoal" data-k="unitGoal" placeholder="例：長さの単位（cm、mm）を知り、ものさしを使って長さを測定したり、長さを数で表したりすることができる。"></textarea></div>
+ </div>
+ <div class="card" data-only="saian">
+  <h3>観点別評価規準（<span data-lbl="unit">単元</span>全体）<span class="opt">任意</span></h3>
+  <div class="grid">
+   <div class="f"><label class="l" for="c0">知識・技能</label><textarea id="c0" data-k="crit.0" placeholder="例：長さの単位（cm、mm）について知り、ものさしを使って長さを測定している。"></textarea></div>
+   <div class="f"><label class="l" for="c1">思考・判断・表現</label><textarea id="c1" data-k="crit.1" placeholder="例：長さを単位のいくつ分で表すよさに気づき、測り方を考えている。"></textarea></div>
+   <div class="f"><label class="l" for="c2">主体的に学習に取り組む態度</label><textarea id="c2" data-k="crit.2" placeholder="例：身の回りのものの長さに関心をもち、進んで測ろうとしている。"></textarea></div>
+  </div>
+ </div>
+ <div class="card" data-only="saian">
+  <h3><span data-lbl="unit">単元</span>指導計画<span class="opt">任意</span></h3>
+  <p class="hint" style="margin:-6px 0 12px">各時間の小題や学習内容を書きます。空欄の時間はAIが計画を考えます。時数は基本情報で変えられます。</p>
+  <div id="plan"></div>
+ </div>
+</section>
+
+<style>
+.aimbox{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:18px 22px;margin:4px 0 0;box-shadow:0 1px 0 var(--line),0 10px 24px -18px #0006}
+.aimbox .cap{font-size:13px;color:var(--mute);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.aimbox p{margin:6px 0 0;font-family:"BIZ UDPMincho",serif;font-size:clamp(17px,2.2vw,20px);line-height:1.8}
+.aimbox i{font-style:normal;color:var(--red);border-bottom:1.5px dashed var(--red)}
+.aimbox u{text-decoration:none;background:var(--soft);padding:0 2px;border-radius:3px}
+.crit{border-top:1px dashed var(--line);padding-top:14px;margin-top:14px}
+.crit:first-of-type{border-top:0;padding-top:0;margin-top:0}
+.plrow{display:grid;grid-template-columns:5.5em 1fr;gap:8px;align-items:center;margin-bottom:8px}
+.plrow span{font-size:14px;color:var(--mute)}
+.plrow.cur span{color:var(--red);font-weight:700}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--board);flex:none}
+</style>
+<section class="st" data-step="3">
+ <h2>本時の情報</h2>
+ <p class="lead">本時のねらいは「〔活動〕を通して、〔気づき〕に気づき、〔できること〕ことができる。」の形に組み立てます。</p>
+ <div class="card">
+  <h3>本時のねらい<span class="opt">任意・空欄の要素はAIが考える</span></h3>
+  <div class="grid">
+   <div class="f w"><label class="l" for="aAct">活動（〜を通して）</label><input type="text" id="aAct" data-k="aim.act" placeholder="例：ものさしで身の回りの物の長さを測る活動"></div>
+   <div class="f w"><label class="l" for="aNot">気づき（〜に気づき）</label><input type="text" id="aNot" data-k="aim.notice" placeholder="例：長さは1cmのいくつ分で表せること"></div>
+   <div class="f w"><label class="l" for="aCan">できること（〜ことができる）</label><input type="text" id="aCan" data-k="aim.can" placeholder="例：長さを測って表す"></div>
+  </div>
+  <div class="aimbox" style="margin-top:16px"><div class="cap"><span>プレビュー（空欄の要素はAIが考えます）</span><span id="aimLen"></span></div><p id="aimPrev"></p></div>
+ </div>
+ <div class="card">
+  <h3>本時の課題と主な学習活動<span class="opt">任意</span></h3>
+  <div class="grid">
+   <div class="f w"><label class="l" for="task">本時の課題</label><input type="text" id="task" data-k="task" placeholder="例：長さを 数で あらわすには どうしたら よいだろう"><span class="hint">指導案では枠で囲まれます。<span data-lbl="ji">児童</span>に示す言葉で書きます。</span></div>
+   <div class="f w"><span class="l">本時の展開の過程名</span><div class="seg"><label><input type="radio" name="proc" value="std" data-k="proc"><span>導入／展開／まとめ</span></label><label><input type="radio" name="proc" value="kadai" data-k="proc"><span>課題設定／課題追究／課題解決</span></label><label><input type="radio" name="proc" value="tsukamu" data-k="proc"><span>つかむ／深める／まとめる</span></label></div><span class="hint">指導案の表の左の列に入る名前です。学校や指導教員の書式に合わせて選びます。</span></div>
+   <div class="f w"><span class="l">主な学習活動の入力のしかた</span><div class="seg"><label><input type="radio" name="actsMode" value="split" data-k="actsMode"><span><span data-proc="all">導入・展開・まとめ</span>ごとに書く</span></label><label><input type="radio" name="actsMode" value="flow" data-k="actsMode"><span>大まかな流れを書く</span></label></div></div>
+   <div class="f w" data-mode="flow"><label class="l" for="actsFlow">大まかな流れ</label><textarea id="actsFlow" data-k="actsFlow" placeholder="例：テープの長さを振り返る → 1cmのブロックで長さを表す → ものさしの目盛りを読む → ペアで身の回りの物を測る → 発表して振り返りを書く"></textarea><span class="hint">思いつく順に、矢印や箇条書きで書けば十分です。AIが<span data-proc="all">導入・展開・まとめ</span>に割り振ります。</span></div>
+   <div class="f w" data-mode="split"><label class="l" for="act0" data-proc="0">導入</label><textarea id="act0" data-k="acts.0" placeholder="例：前時に比べたテープの長さを振り返り、どれだけ長いかを数で表す方法を考える。"></textarea></div>
+   <div class="f w" data-mode="split"><label class="l" for="act1" data-proc="1">展開</label><textarea id="act1" data-k="acts.1" placeholder="例：1cmのブロックを並べて長さを表し、ものさしの目盛りの読み方を確かめる。ペアで身の回りの物を測り合う。"></textarea></div>
+   <div class="f w" data-mode="split"><label class="l" for="act2" data-proc="2">まとめ</label><textarea id="act2" data-k="acts.2" placeholder="例：測った長さを発表し合い、分かったことを振り返りに書く。"></textarea></div>
+  </div>
+ </div>
+ <div class="card">
+  <h3>本時の評価規準</h3>
+  <div class="f" style="margin-bottom:14px"><span class="l">評価規準の数<span class="req">必須</span></span><div class="seg"><label><input type="radio" name="critN" value="1" data-k="critN"><span>1つ（標準）</span></label><label><input type="radio" name="critN" value="2" data-k="critN"><span>2つ</span></label></div><span class="hint">本時の振り返りに示す<span data-lbl="ji">児童</span>の記述例も、この数だけ作らせます。</span></div>
+  <div id="crits"></div>
+ </div>
+ <div class="card">
+  <div class="f"><label class="l" for="prep">準備物<span class="opt">任意</span></label><input type="text" id="prep" data-k="prep" placeholder="例：1cmのブロック、30cmものさし、ワークシート"></div>
+ </div>
+ <div class="card">
+  <h3>教科書の写真<span class="opt">任意</span></h3>
+  <label class="chk"><input type="checkbox" data-k="tb.use"><span>教科書の写真をAIに添付する</span></label>
+  <div id="tbBox">
+   <p class="hint" style="margin:6px 0 12px">写真はこのアプリには取り込みません。プロンプトと一緒に、AIに直接添付してください。名前や書き込みが写っていないか確かめてから送ります。</p>
+   <div class="grid">
+    <div class="f"><label class="l" for="tbName">教科書名・発行者</label><input type="text" id="tbName" data-k="tb.name" placeholder="例：算数 2年下（〇〇出版）"></div>
+    <div class="f"><label class="l" for="tbPages">本時に当たるページ</label><input type="text" id="tbPages" data-k="tb.pages" placeholder="例：p.12〜13"></div>
+    <div class="f w"><span class="l">写真をどう使わせるか</span>
+     <label class="chk"><input type="checkbox" data-k="tb.fill"><span>書いていない所を、教科書をもとに補う</span></label>
+     <label class="chk"><input type="checkbox" data-k="tb.fix"><span>入力と教科書が食い違う所を直す</span></label>
+     <label class="chk"><input type="checkbox" data-k="tb.improve"><span>教科書の問題や図をもとに、展開を改善する</span></label>
+     <span class="hint">指導案の中には印を付けさせず、補った所・直した所・改善した所は、AIの回答の中で一覧にして示させます。</span></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="st" data-step="4">
+ <h2>実態・指導観と文体</h2>
+ <p class="lead" id="lead4">目の前の<span data-lbl="ji">児童</span>に合った指導案にするための、いちばん大事な入力です。</p>
+ <div class="card">
+  <div class="f"><label class="l" for="jittai"><span data-lbl="ji">児童</span>の実態<span class="opt">任意</span></label>
+   <textarea id="jittai" data-k="jittai" placeholder="例：長さを比べる経験は生活の中で多くあるが、どちらがどれだけ長いかを数で表すことには慣れていない。ペアで話し合う活動には意欲的に取り組む。"></textarea>
+   <span class="hint">考える観点：これまでの学習でできていること・つまずいていること／興味や関心／話し合いや作業の様子。学級全体の傾向だけを書き、名前やあだ名は書きません。</span>
+   <span class="pii" data-pii="jittai"></span></div>
+ </div>
+ <div class="card" data-only="saian">
+  <div class="grid">
+   <div class="f w"><label class="l" for="kanzai"><span data-lbl="unit">単元</span>観<span class="opt">任意</span></label>
+    <textarea id="kanzai" data-k="kanzai" placeholder="例：本単元は、任意単位による測定から普遍単位cmへと進み、長さを数で表すよさに気づく単元である。"></textarea>
+    <span class="hint">考える観点：前の学年までに学んだこと／この<span data-lbl="unit">単元</span>で働かせる見方・考え方／次の学習へのつながり。</span>
+    <span class="pii" data-pii="kanzai"></span></div>
+   <div class="f w"><label class="l" for="shidokan">指導観<span class="opt">任意</span></label>
+    <textarea id="shidokan" data-k="shidokan" placeholder="例：実際に測る活動を多く取り入れ、ペアで測った結果を確かめ合う場を設ける。"></textarea>
+    <span class="hint">考える観点：実態を受けてどんな手立てをとるか／<span data-lbl="unit">単元</span>全体の流れと本時の位置づけ。</span>
+    <span class="pii" data-pii="shidokan"></span></div>
+  </div>
+ </div>
+ <div class="card">
+  <div class="f"><span class="l">文体<span class="req">必須</span></span><div class="seg"><label><input type="radio" name="style" value="である調" data-k="style"><span>である調</span></label><label><input type="radio" name="style" value="です・ます調" data-k="style"><span>です・ます調</span></label></div><span class="hint"><span data-lbl="ji">児童</span>向けの発問や課題は、学年に合った平易な言葉で書かせます。</span></div>
+ </div>
+</section>
+
+<style>
+.warnbox{background:var(--warn);border-left:4px solid var(--warnl);border-radius:6px;padding:12px 16px;margin-bottom:16px}
+.warnbox h3{font-size:17px;margin-bottom:6px}
+.warnbox ul{margin:0;padding-left:1.2em}
+.warnbox button{background:none;border:0;color:var(--red);text-decoration:underline;cursor:pointer;padding:0 4px;min-height:32px}
+.optl{display:grid;gap:6px;margin-top:8px}
+.optl .r{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.optl .r:last-child{border-bottom:0}
+.optl select{width:auto;min-height:40px;padding:6px 10px;font-size:15px}
+.sheet{background:var(--paper);border:1px solid var(--line);border-radius:4px;box-shadow:0 2px 0 var(--line),0 24px 40px -28px #0008;position:relative}
+.sheet .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+.sheet .bar b{font-family:"BIZ UDPMincho",serif;font-size:18px}
+#out{display:block;width:100%;min-height:62vh;border:0;border-radius:0;background:transparent;padding:18px clamp(14px,3vw,28px);font:15px/1.75 "BIZ UDPGothic",sans-serif;resize:vertical}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.b{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:9px 16px;min-height:44px;cursor:pointer;font-size:15px}
+.b.p{background:var(--board);border-color:var(--board);color:var(--chalk);font-weight:700}
+.b.p:hover{background:var(--board2)}
+.msg{font-size:14px;color:var(--mute);min-height:1.4em;margin:8px 0 0}
+.msg.ok{color:var(--board)}:root[data-theme=dark] .msg.ok{color:#8fc1a7}
+.edited{font-size:13.5px;color:var(--red)}
+.dl{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center}
+.refs a{display:block;padding:12px 14px;border:1px solid var(--line);border-radius:8px;margin-top:8px;color:inherit;text-decoration:none;background:var(--bg)}
+.refs a:hover{border-color:var(--board)}
+.refs a b{display:block;color:var(--board);text-decoration:underline;text-underline-offset:3px}
+:root[data-theme=dark] .refs a b{color:#8fc1a7}
+.refs a span{display:block;font-size:13.5px;color:var(--mute);margin-top:2px}
+@media(max-width:600px){.dl{grid-template-columns:1fr}}
+</style>
+<section class="st" data-step="5">
+ <h2>プロンプト</h2>
+ <p class="lead">内容を確かめ、必要ならその場で書き換えてからコピーします。</p>
+ <div class="warnbox" id="reqBox" hidden><h3>必須項目が未入力です</h3><ul id="reqList"></ul><p class="hint" style="margin:6px 0 0">このままでもプロンプトは作れますが、該当する欄は空欄になります。</p></div>
+ <div class="card" id="optCard" hidden>
+  <h3>空欄の任意項目の扱い</h3>
+  <p class="hint" style="margin:-6px 0 0">「AIに提案させる」にすると、AIが入力内容に合う案を書きます。「省略する」にすると、その欄は空欄になります。</p>
+  <div class="optl" id="optList"></div>
+ </div>
+ <div class="sheet">
+  <div class="bar"><b>生成されたプロンプト</b><span class="edited" id="editedNote" hidden>手で書き換えた内容を表示しています</span><div class="btns"><button type="button" class="b" id="regen">入力内容から作り直す</button><button type="button" class="b p" id="copyBtn">コピー</button></div></div>
+  <textarea id="out" spellcheck="false" aria-label="生成されたプロンプト"></textarea>
+ </div>
+ <p class="msg" id="copyMsg" role="status"></p>
+ <div class="card" style="margin-top:16px" id="tplCard">
+  <div class="dl">
+   <div><h3 style="margin-bottom:4px">穴埋め用Wordテンプレート</h3><p class="hint" style="margin:0" id="tplHint">指導案の書式どおりに作り、中身を〔　〕で空けたWordファイルです。プロンプトと一緒にAIに添付すると、AIは〔　〕を埋めて返します。</p></div>
+   <div class="btns"><button type="button" class="b p" id="dlBtn">テンプレートをダウンロード</button></div>
+  </div>
+  <p class="msg" id="dlMsg" role="status"></p>
+ </div>
+ <div class="card refs">
+  <h3>参考資料</h3>
+  <p class="hint" style="margin:-6px 0 10px">評価規準や学習指導要領の内容を確かめるときに使います。リンクを押すと外部のサイトが開きます。</p>
+  <a href="https://www.nier.go.jp/kaihatsu/shidousiryou.html" target="_blank" rel="noopener"><b>「指導と評価の一体化」のための学習評価に関する参考資料</b><span>国立教育政策研究所｜小学校・中学校・高等学校の教科ごとの評価規準の例と事例（PDF）</span></a>
+  <a href="https://www.mext.go.jp/a_menu/shotou/new-cs/1384661.htm" target="_blank" rel="noopener"><b>学習指導要領（本文・解説）</b><span>文部科学省｜平成29・30・31年改訂の小学校・中学校・高等学校の学習指導要領と解説</span></a>
+ </div>
+ <p class="hint">児童生徒の氏名など個人が特定される情報がプロンプトに含まれていないか、送る前に確かめてください。</p>
+</section>
+
+<style>
+.nav{display:flex;justify-content:space-between;gap:10px;margin-top:22px;flex-wrap:wrap}
+.nav .b{min-width:8em}
+.saved{font-size:13px;color:var(--mute);text-align:center;margin-top:14px}
+</style>
+<div class="nav"><button type="button" class="b" id="prevBtn">戻る</button><button type="button" class="b p" id="nextBtn">次へ</button></div>
+<p class="saved" id="savedNote">入力内容はこのブラウザに自動で保存されます。</p>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const VIEWS=['知識・技能','思考・判断・表現','主体的に学習に取り組む態度'];
+const PROCS={std:['導入','展開','まとめ'],kadai:['課題設定','課題追究','課題解決'],tsukamu:['つかむ','深める','まとめる']};
+const SUBJ={
+ '小学校':['国語','社会','算数','理科','生活','音楽','図画工作','家庭','体育','外国語','外国語活動','特別の教科 道徳','総合的な学習の時間','特別活動'],
+ '中学校':['国語','社会','数学','理科','音楽','美術','保健体育','技術・家庭（技術分野）','技術・家庭（家庭分野）','外国語','特別の教科 道徳','総合的な学習の時間','特別活動'],
+ '高等学校':['国語','地理歴史','公民','数学','理科','保健体育','芸術','外国語','家庭','情報','理数','農業','工業','商業','総合的な探究の時間','特別活動']};
+const KAMOKU={'国語':['現代の国語','言語文化','論理国語','文学国語','国語表現','古典探究'],'地理歴史':['地理総合','地理探究','歴史総合','日本史探究','世界史探究'],'公民':['公共','倫理','政治・経済'],'数学':['数学Ⅰ','数学Ⅱ','数学Ⅲ','数学Ａ','数学Ｂ','数学Ｃ'],'理科':['科学と人間生活','物理基礎','物理','化学基礎','化学','生物基礎','生物','地学基礎','地学'],'保健体育':['体育','保健'],'芸術':['音楽Ⅰ','美術Ⅰ','工芸Ⅰ','書道Ⅰ'],'外国語':['英語コミュニケーションⅠ','英語コミュニケーションⅡ','論理・表現Ⅰ'],'家庭':['家庭基礎','家庭総合'],'情報':['情報Ⅰ','情報Ⅱ'],'理数':['理数探究基礎','理数探究'],'農業':['農業と環境','課題研究'],'工業':['工業技術基礎','課題研究','実習','製図'],'商業':['ビジネス基礎','簿記']};
+const GRADES={'小学校':6,'中学校':3,'高等学校':3};
+const DAIZAI=['図画工作','美術','家庭','技術・家庭（技術分野）','技術・家庭（家庭分野）'];
+const STEPN={0:'はじめに',1:'基本情報',2:'単元',3:'本時',4:'実態・指導観',5:'プロンプト',6:'評価の設定'};
+const flow=()=>S.mode==='rubric'?[0,6,5]:[0,1,2,3,4,5];
+const KEY='shidoan-prompt-v1';
+const blank=()=>({user:'student',mode:'plan',rb:{src:'attach',text:'',info:'',scope:'honji',v0:true,v1:true,v2:true,levels:'3',style:'rubric',method:true,self:false,out:'chat',note:''},kind:'',school:'小学校',grade:'',subject:'',kamoku:'',kamokuOther:false,unitName:'',hours:'',current:'',cls:'',date:'',place:'',teacher:'',mentor:'',unitGoal:'',crit:['','',''],plan:[],aim:{act:'',notice:'',can:''},task:'',proc:'std',actsMode:'split',actsFlow:'',acts:['','',''],critN:'1',crits:[{view:'知識・技能',text:'',method:''},{view:'思考・判断・表現',text:'',method:''}],prep:'',tb:{use:false,name:'',pages:'',fill:true,fix:true,improve:true},jittai:'',kanzai:'',shidokan:'',style:'である調',opt:{},step:0});
+const SAMPLE={kind:'saian',school:'小学校',grade:'2',subject:'算数',kamoku:'',unitName:'長さ',hours:'10',current:'3',cls:'1',date:'',place:'2年1組教室',teacher:'',mentor:'',
+ unitGoal:'長さの単位（cm、mm）を知り、ものさしを使って長さを測定したり、長さを数で表したりすることができる。',
+ crit:['長さの単位（cm、mm）について知り、ものさしを使って長さを測定している。','長さを単位のいくつ分で表すよさに気づき、測り方や表し方を考えている。','身の回りのものの長さに関心をもち、進んで測ろうとしている。'],
+ plan:['長さくらべ（直接比べる・テープに写して比べる）','いろいろなもののいくつ分で比べる','長さの単位cmと長さの測り方','ものさしの使い方','長さの単位mm','cmとmmの関係','直線をかく','長さのたし算','長さのひき算','まとめ'],
+ aim:{act:'ものさしで身の回りの物の長さを測る活動',notice:'長さは1cmのいくつ分で表せること',can:''},
+ task:'長さを 数で あらわすには どうしたら よいだろう',
+ acts:['前時に比べたテープの長さを振り返り、どれだけ長いかを数で表す方法を考える。','1cmのブロックを並べて長さを表し、ものさしの目盛りの読み方を確かめる。ペアで身の回りの物を測り合う。','測った長さを発表し合い、分かったことを振り返りに書く。'],
+ critN:'1',crits:[{view:'知識・技能',text:'',method:'ワークシートの記述'},{view:'思考・判断・表現',text:'',method:''}],
+ prep:'1cmのブロック、30cmものさし、ワークシート',
+ jittai:'長さを比べる経験は生活の中で多くあるが、どちらがどれだけ長いかを数で表すことには慣れていない。ペアで話し合う活動には意欲的に取り組む。',
+ kanzai:'',shidokan:'',style:'である調',opt:{},step:1};
+
+let S=blank(),edited=false;
+try{const raw=localStorage.getItem(KEY);if(raw){const o=JSON.parse(raw);S=Object.assign(blank(),o.S||{});edited=!!o.edited;if(edited)$('#out').value=o.out||''}}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({S,edited,out:edited?$('#out').value:''}))}catch(e){$('#savedNote').textContent='このブラウザでは入力内容を保存できません。'}}
+
+const getP=(o,p)=>p.split('.').reduce((a,k)=>a==null?a:a[k],o);
+function setP(o,p,v){const ks=p.split('.');let a=o;for(let i=0;i<ks.length-1;i++){if(a[ks[i]]==null)a[ks[i]]={};a=a[ks[i]]}a[ks.at(-1)]=v}
+const sa=()=>S.kind!=='ryakuan';
+const lab=()=>({ji:S.school==='小学校'?'児童':'生徒',unit:S.school!=='高等学校'&&DAIZAI.includes(S.subject)?'題材':'単元'});
+const nHours=()=>Math.max(0,Math.min(parseInt(S.hours)||0,20));
+const zen=n=>String(n).replace(/\d/g,d=>String.fromCharCode(0xFF10+ +d));
+const circ=i=>i>=1&&i<=20?String.fromCharCode(0x2460+i-1):'('+i+')';
+function subjTitle(){const s=S.subject;if(!s)return'〔　〕科';
+ if(S.school==='高等学校'&&!/時間|特別活動/.test(s))return s+'科（'+(S.kamoku||'〔科目〕')+'）';
+ if(s==='特別の教科 道徳')return'道徳科';
+ if(/時間$|^特別活動$|^外国語活動$/.test(s))return s+' ';
+ if(s.includes('（'))return s.replace('（','科（');
+ return s+'科'}
+const titleText=()=>`${S.grade||'〔　〕'}年${S.cls||'〔　〕'}組　${subjTitle()}学習指導案`;
+const gradeText=()=>S.grade?`第${S.grade}学年`:'';
+function aimText(mark){const t=x=>String(x||'').trim().replace(/[。．]$/,''),a=t(S.aim.act).replace(/を通して$/,''),n=t(S.aim.notice).replace(/に気づき$|に気付き$/,''),c=t(S.aim.can).replace(/ことができる$|できる$/,'');
+ const w=(x,ph)=>x?mark?`<u>${esc(x)}</u>`:x:mark?`<i>〔${ph}〕</i>`:`〔${ph}〕`;
+ return `${w(a,'活動：AIが考える')}を通して、${w(n,'気づき：AIが考える')}に気づき、${w(c,'できること：AIが考える')}ことができる。`}
+
+/* ---------- 画面 ---------- */
+function renderSteps(){const f=flow(),ci=f.indexOf(S.step);$('#steps').innerHTML=f.map((id,i)=>`<button type="button" data-go="${id}"${id===S.step?' aria-current="step"':''} class="${i<ci?'done':''}"><b>${i}</b>${id===2?esc(lab().unit):STEPN[id]}</button>`).join('')}
+function renderSchool(){$('#schoolSeg2').innerHTML=Object.keys(SUBJ).map(s=>`<label><input type="radio" name="school2" value="${s}" data-k="school"${S.school===s?' checked':''}><span>${s}</span></label>`).join('');$('#schoolSeg').innerHTML=Object.keys(SUBJ).map(s=>`<label><input type="radio" name="school" value="${s}" data-k="school"${S.school===s?' checked':''}><span>${s}</span></label>`).join('')}
+function renderSelects(){const g=GRADES[S.school]||6;if(+S.grade>g)S.grade='';
+ $('#grade').innerHTML='<option value="">選んでください</option>'+Array.from({length:g},(_,i)=>`<option value="${i+1}"${S.grade==String(i+1)?' selected':''}>第${i+1}学年</option>`).join('');
+ const list=SUBJ[S.school]||[];if(S.subject&&!list.includes(S.subject))S.subject='';
+ $('#subject').innerHTML='<option value="">選んでください</option>'+list.map(s=>`<option${S.subject===s?' selected':''}>${s}</option>`).join('');
+ $('#kamokuF').hidden=!needKamoku();const kl=KAMOKU[S.subject]||[],other=S.kamokuOther||(S.kamoku&&!kl.includes(S.kamoku));
+ $('#kamokuSel').disabled=!S.subject;
+ $('#kamokuSel').innerHTML=`<option value="">${S.subject?'選んでください':'先に教科を選んでください'}</option>`+kl.map(k=>`<option${!other&&S.kamoku===k?' selected':''}>${k}</option>`).join('')+`<option value="__other"${other?' selected':''}>その他（直接入力）</option>`;
+ $('#kamoku').hidden=!other;$('#kamoku').value=other?S.kamoku:''}
+const needKamoku=()=>S.school==='高等学校'&&!!S.subject&&!/時間|特別活動/.test(S.subject);
+function renderPlan(){const n=nHours(),cur=+S.current;while(S.plan.length<n)S.plan.push('');
+ $('#plan').innerHTML=n?Array.from({length:n},(_,i)=>`<div class="plrow${i+1===cur?' cur':''}"><span>第${i+1}時${i+1===cur?'（本時）':''}</span><input type="text" data-k="plan.${i}" value="${esc(S.plan[i])}" aria-label="第${i+1}時の学習内容" placeholder="小題・学習内容"></div>`).join('')+((parseInt(S.hours)||0)>20?'<p class="hint">20時間を超える分は、AIに計画を考えさせます。</p>':''):'<p class="hint">基本情報で単元の時数を入力すると、時間ごとの欄が表示されます。</p>'}
+function renderCrits(){const N=+S.critN||1;$('#crits').innerHTML=Array.from({length:N},(_,i)=>{const c=S.crits[i];return `<div class="crit"><div class="grid">
+ <div class="f"><label class="l" for="cv${i}">評価規準${N>1?i+1:''}の観点</label><select id="cv${i}" data-k="crits.${i}.view">${VIEWS.map(v=>`<option${c.view===v?' selected':''}>${v}</option>`).join('')}</select></div>
+ <div class="f"><label class="l" for="cm${i}">評価方法<span class="opt">任意</span></label><input type="text" id="cm${i}" data-k="crits.${i}.method" value="${esc(c.method)}" placeholder="例：ワークシートの記述"></div>
+ <div class="f w"><label class="l" for="ct${i}">規準文<span class="opt">任意・空欄ならAIが作成</span></label><input type="text" id="ct${i}" data-k="crits.${i}.text" value="${esc(c.text)}" placeholder="例：1cmを単位として、ものの長さを測って表している。"><span class="hint">文末は「〜している。」にします。</span></div></div></div>`}).join('')}
+function renderAim(){$('#aimPrev').innerHTML=aimText(true);const t=aimText(false).replace(/〔[^〕]*〕/g,'');$('#aimLen').textContent=`入力済みの部分 ${t.length}字（目安は全体で100字程度）`}
+function renderLabels(){const L=lab();$$('[data-lbl]').forEach(e=>e.textContent=L[e.dataset.lbl]);
+ const s=sa();$$('[data-only=saian]').forEach(e=>e.hidden=!s);$('#goalReq').textContent=s?'必須':'任意';$('#goalReq').className=s?'req':'opt';
+ $('#lead2').textContent=s?'単元の目標と評価規準、時間ごとの計画を入力します。空欄の項目はAIに考えさせることもできます。':'略案では単元指導計画を省きます。単元目標はAIへの参考情報として使います。'}
+function procs(st=S){return PROCS[st.proc]||PROCS.std}
+function renderProc(){const P=procs();$$('[data-proc]').forEach(e=>e.textContent=e.dataset.proc==='all'?P.join('・'):P[+e.dataset.proc])}
+function renderActs(){const m=S.actsMode==='flow'?'flow':'split';$$('[data-mode]').forEach(e=>e.hidden=e.dataset.mode!==m)}
+function fill(){$$('[data-k]').forEach(e=>{const v=getP(S,e.dataset.k);if(e.type==='radio')e.checked=String(v)===e.value;else if(e.type==='checkbox')e.checked=!!v;else if(v!=null)e.value=v})}
+function renderMode(){const r=S.mode==='rubric';$('#kindBox').hidden=r;$('#userHint').textContent=S.user==='teacher'?'AIは、そのまま授業で使える指導案を優先して書きます。書き方の説明は省きます。':'AIは、指導案に加えて、組み立ての意図も短く説明します。書き方を学ぶ参考にできます。';$('#rbPaste').hidden=S.rb.src!=='paste';$('#rbStyleHint').textContent=S.rb.style==='kijun'?'観点ごとに、評価規準、Bの具体的な姿、Aの具体的な姿、Cへの手立てを書かせます。':'行に観点、列に段階を並べた表にさせます。'}
+function renderTb(){$('#tbBox').hidden=!(S.tb&&S.tb.use)}
+const NG=['お母さん','お父さん','皆さん','みなさん','お兄さん','お姉さん','おじいさん','おばあさん','お客さん','お店屋さん','八百屋さん','先生'];
+function pii(k){const el=$(`[data-pii="${k}"]`);if(!el)return;const t=String(S[k]||'');const m=(t.match(/[一-龥々ぁ-んァ-ヶーA-Za-z]{1,6}(さん|くん|君|ちゃん)/g)||[]).filter(w=>!NG.some(n=>w.endsWith(n)));
+ el.classList.toggle('on',m.length>0);el.textContent=m.length?`名前のような言葉があります（${m.slice(0,3).join('、')}）。個人が特定される情報は書かないでください。`:''}
+function show(){if(!flow().includes(S.step))S.step=0;$$('section.st').forEach(s=>s.classList.toggle('on',+s.dataset.step===S.step));renderSteps();
+ $('#prevBtn').style.visibility=S.step===0?'hidden':'visible';$('#nextBtn').hidden=S.step===5;
+ if(S.step===5)renderFinal();save();const c=$('#steps [aria-current]');if(c)$('#steps').scrollLeft=c.offsetLeft-40;window.scrollTo({top:0})}
+function renderAll(){renderSchool();renderSelects();renderLabels();renderPlan();renderCrits();renderAim();renderActs();renderProc();fill();renderTb();renderMode();['jittai','kanzai','shidokan'].forEach(pii);show()}
+
+/* ---------- 入力チェック ---------- */
+function required(){const L=lab(),m=[];
+ if(!S.kind)m.push(['細案か略案か',0]);
+ if(!S.grade)m.push(['学年',1]);if(!S.subject)m.push(['教科',1]);if(needKamoku()&&!S.kamoku)m.push(['科目',1]);
+ if(!S.unitName)m.push([L.unit+'名',1]);if(!S.hours)m.push(['単元の時数',1]);if(!S.current)m.push(['本時の位置（第何時か）',1]);
+ if(sa()&&!S.unitGoal.trim())m.push([L.unit+'目標',2]);
+ return m}
+function optionals(){const L=lab(),o=[],N=+S.critN||1,n=nHours();
+ if(sa()){VIEWS.forEach((v,i)=>{if(!S.crit[i].trim())o.push(['crit'+i,`${L.unit}の評価規準《${v}》`])});
+  if(!S.plan.slice(0,n).some(x=>x.trim()))o.push(['plan',L.unit+'指導計画（各時の学習内容）'])}
+ if(!S.task.trim())o.push(['task','本時の課題']);
+ if(S.actsMode==='flow'){if(!S.actsFlow.trim())o.push(['actsFlow','主な学習活動（大まかな流れ）'])}
+ else procs().forEach((p,i)=>{if(!S.acts[i].trim())o.push(['act'+i,`主な学習活動（${p}）`])});
+ for(let i=0;i<N;i++){const c=S.crits[i],s=N>1?i+1:'';if(!c.text.trim())o.push(['ct'+i,`本時の評価規準${s}の規準文`]);if(!c.method.trim())o.push(['cm'+i,`本時の評価規準${s}の評価方法`])}
+ if(!S.prep.trim())o.push(['prep','準備物']);
+ if(sa()){if(!S.jittai.trim())o.push(['jittai',L.ji+'の実態']);if(!S.kanzai.trim())o.push(['kanzai',L.unit+'観']);if(!S.shidokan.trim())o.push(['shidokan','指導観'])}
+ return o}
+const choice=k=>S.opt[k]||(k==='jittai'?'omit':'ai');
+
+/* ---------- プロンプト生成 ---------- */
+function tplName(){const k=sa()?'細案':'略案';return `穴埋め用テンプレート_${k}_${S.subject||'教科'}_${S.unitName||'単元'}.docx`.replace(/[^\p{L}\p{N} ._-]/gu,'')}
+function gen(){return S.mode==='rubric'?genRubric():genPlan()}
+function genPlan(){const L=lab(),ji=L.ji,un=L.unit,N=+S.critN||1,s=sa(),n=nHours(),hours=parseInt(S.hours)||0,cur=parseInt(S.current)||0;
+ const ml=x=>String(x).trim().replace(/\n+/g,'\n    ');
+ const V=(x,k)=>String(x||'').trim()?ml(x):(choice(k)==='omit'?'【未入力：省略】':'【未入力：AIが考える】');
+ const R=x=>String(x||'').trim()?ml(x):'（未入力）';
+ const E=x=>String(x||'').trim()?ml(x):'（未入力：欄は空欄のまま残す）';
+ const sch=S.school,subjName=S.school==='高等学校'&&S.kamoku?`${S.subject||'（未入力）'}（科目：${S.kamoku}）`:(S.subject||'（未入力）');
+ const role=subjTitle().replace(/\s/g,'').replace(/〔　〕科/,'');
+ const P=procs(),PQ=P.map(x=>`「${x}」`).join(''),T=S.tb&&S.tb.use?S.tb:null;
+ const out=[];const p=(...a)=>out.push(...a);
+ p('# 最初に守るルール（最後にファイルを作る直前に、もう一度読み直すこと）',
+ '1. 指導案の書式（見出し・番号・表の列構成）は「出力形式」のとおりにする。見出しや項目を足したり、消したり、名前を変えたりしない。',
+ `2. 本時の展開の過程は${PQ}の3つとし、この名前を変えない。`,
+ '3. 文字色・網掛け・ハイライトなどの装飾は使わない。強調が必要なときは記号で示す。',
+ `4. ${T?'入力や教科書の写真に':'入力に'}ない事実（${ji}の様子、学級や学校に固有の情報など）を推測で作らない。分からないところは書かずに空欄にする。`,
+ `5. 下の「進め方」の手順（${T?'教科書の写真の読み取り → ':''}内容の提示 → 出力前チェック → ファイルの作成）を飛ばしたり、順番を変えたりしない。途中でファイルを求められても、先に内容の一覧とチェックを示す。`,'',
+ '# 役割',`あなたは${sch}${role}の授業づくりに詳しい指導主事です。現行の学習指導要領と「指導と評価の一体化」の考え方をふまえて、${S.user==='teacher'?'現職教員が日々の授業や研究授業で使う学習指導案を、そのまま使える質に仕上げる支援をします。':'教育実習生や教職課程の学生の学習指導案づくりを支援します。'}`,'',
+ '# 前提情報','## 基本情報',
+ `- 指導案の種類：${s?'細案（指導の立場・単元指導計画を含む詳しい指導案）':'略案（本時の展開を中心にした指導案）'}`,
+ `- 学校種・学年：${sch} ${gradeText()||'（未入力）'}${S.cls?` ${S.cls}組`:''}`,
+ `- 教科：${subjName}`,
+ `- ${un}名：${R(S.unitName)}`,
+ `- ${un}の時数と本時の位置：全${hours||'（未入力）'}時間中の第${cur||'（未入力）'}時`,
+ `- 日時：${E(S.date)}`,`- 場所：${E(S.place)}`,`- 授業者：${E(S.teacher)}`,`- 指導教諭：${E(S.mentor)}`,'',
+ `## ${un}`);
+ p(`- ${un}目標：${s?R(S.unitGoal):(S.unitGoal.trim()?ml(S.unitGoal):'（未入力）')}`);
+ if(s){p(`- ${un}の評価規準`);VIEWS.forEach((v,i)=>p(`  - ${v}：${V(S.crit[i],'crit'+i)}`));
+  p(`- ${un}の指導計画（各時の学習内容）`);
+  if(choice('plan')==='omit'&&!S.plan.slice(0,n).some(x=>x.trim()))p('  - 【未入力：省略】');
+  else{for(let i=0;i<n;i++)p(`  - 第${i+1}時${i+1===cur?'（本時）':''}：${S.plan[i].trim()?ml(S.plan[i]):'【未入力：AIが考える】'}`);if(hours>n)p(`  - 第${n+1}時〜第${hours}時：【未入力：AIが考える】`)}}
+ p('','## 本時','- 本時のねらいの要素',
+ `  - 活動（〜を通して）：${S.aim.act.trim()?ml(S.aim.act):'【未入力：AIが考える】'}`,
+ `  - 気づき（〜に気づき）：${S.aim.notice.trim()?ml(S.aim.notice):'【未入力：AIが考える】'}`,
+ `  - できること（〜ことができる）：${S.aim.can.trim()?ml(S.aim.can):'【未入力：AIが考える】'}`,
+ `- 本時の課題：${V(S.task,'task')}`);
+ if(S.actsMode==='flow'){p(`- 主な学習活動（大まかな流れ）：${V(S.actsFlow,'actsFlow')}`);if(S.actsFlow.trim())p(`  - この流れを、本時の展開の${PQ}に割り振り、活動を補って書く。`)}
+ else{p('- 主な学習活動');procs().forEach((x,i)=>p(`  - ${x}：${V(S.acts[i],'act'+i)}`))}
+ p(`- 本時の評価規準：${N}つ`);
+ for(let i=0;i<N;i++){const c=S.crits[i];p(`  - 評価規準${i+1}　観点：${c.view}／規準文：${V(c.text,'ct'+i)}／評価方法：${V(c.method,'cm'+i)}`)}
+ p(`- 準備物：${V(S.prep,'prep')}`,'');
+ if(T)p('## 添付した教科書の写真',`- 教科書：${T.name.trim()?ml(T.name):'（未入力：写真から読み取る）'}`,`- 本時に当たるページ：${T.pages.trim()?ml(T.pages):'（未入力：写真から判断する）'}`,'');
+ if(s){p(`## ${ji}の実態と指導の構想`,`- ${ji}の実態（学級全体の傾向）：${V(S.jittai,'jittai')}`,`- ${un}観：${V(S.kanzai,'kanzai')}`,`- 指導観：${V(S.shidokan,'shidokan')}`,'')}
+ else if(S.jittai.trim())p(`## ${ji}の実態`,`- ${ji}の実態（学級全体の傾向・参考情報）：${ml(S.jittai)}`,'');
+ p('# 依頼',s?`上記をもとに、${sch}${gradeText()}${role}「${S.unitName||'（未入力）'}」の学習指導案（細案）を作成してください。表題・基本情報から本時の展開まで、細案の全体を書きます。`
+  :`上記をもとに、${sch}${gradeText()}${role}「${S.unitName||'（未入力）'}」の第${cur||'（未入力）'}時の学習指導案（略案）を作成してください。本時の展開を中心に書きます。`,'',
+ '# 条件','- 現行の学習指導要領の目標と内容に沿う。',
+ '- 評価は「知識・技能」「思考・判断・表現」「主体的に学習に取り組む態度」の3観点で考える。',
+ `- 本時の展開に、主体的・対話的で深い学びにつながる場面（${ji}どうしで考えを伝え合う場面など）を入れる。`,
+ '- 本時のねらいは「〔活動〕を通して、〔気づき〕に気づき、〔できること〕ことができる。」の形の1文で、100字程度にまとめる。要素どうしで言葉が重ならないように整える。【未入力】の要素は、この型に合うように考える。');
+ if(s)p('- 単元指導計画の各時のねらいも、同じ型の1文で書く。');
+ p(`- 本時の評価規準は指定した${N}つだけ書き、観点は指定どおりにする。文末は「〜している。」とする。`,
+ `- 本時の展開の最後の振り返りには、評価規準ごとに＜観点＞と、規準を満たした${ji}の記述例を、${ji}の一人称で100字程度書く（${N}つ）。`,
+ `- 呼び方は「${ji}」「${un}」を使う。`,
+ `- 文体は${S.style}で書く。${ji}に示す課題や発問は、学年に合った平易な言葉で書く。`,
+ S.user==='teacher'?'- 書き方の説明は省き、学級でそのまま使える具体的な発問・手立て・評価の場面を優先して書く。':'- 教育実習生が読んで、なぜその展開にしたのかが分かるように、ねらい・課題・活動・評価のつながりを一貫させる。',
+ '- 【未入力：AIが考える】の項目は、入力済みの内容と矛盾しないように案を書く。',
+ '- 【未入力：省略】の項目は内容を作らず、該当する欄は空欄にする。',
+ '- 入力にない事実は推測で補わず、空欄にする。【要確認】などの印は指導案に書かない。','',
+ '# 出力形式',`次の見出し構成で書く（${s?'細案':'略案'}）。`,
+ titleText(),'　日時・場所・授業者・指導教諭（入力がない欄も、項目名を残して空欄にする）');
+ const tbl=[`　・「過程」「${ji}の主な学習活動」「留意点」の3列の表にする。列幅はおよそ 0.4：7.4：2.3 とし、学習活動の列をいちばん広くする。過程ごとの行の間に横線は引かず、表全体が1つの枠に見えるようにする。`,
+ `　・過程：${P.join('／')}`,
+ `　・${ji}の主な学習活動：次のものを書いて、列に大きな空白ができないようにする。`,
+ '　　- 番号つきの活動（その活動を表す1文）',
+ `　　- 各活動の下に、予想される${ji}のつぶやき・反応を「・」で2〜3個、${ji}の言葉で書く`,
+ `　　- 制作・追究の場面には、予想される${ji}の考えの例を、小さな表（例：課題の例／使う方法や道具／工夫する点）や①②…の手順で具体的に示す`,
+ `　　- 交流の場面には、予想される${ji}の発言を3つ程度書く`,
+ '　　- 本時の課題を枠で囲む。本時のまとめ（課題に対する答え）も枠で囲む',
+ `　　- 最後の振り返りに、評価規準ごとに＜観点＞と、規準を満たした${ji}の記述例を書き、記述例を枠で囲む`,
+ `　・留意点：指導上の留意点や、つまずいた${ji}への手立てを「〜させる」「〜を確認する」「〜と助言する」のような短い文で「・」に続けて書く。1項目40字程度、全体で5〜7項目とし、関係する活動の横に置く。「${P[2]}」の行の留意点の列の最後に、評価規準・評価方法を枠で囲んで置く（評価規準が${N}つなので枠も${N}つ）。`,
+ '　・本時の展開は、A4で1ページ程度に収まる分量にする。'];
+ if(s){p(`１　${un}名`,'２　指導の立場',`　(1) ${un}観　(2) ${ji}観　(3) 指導観`,`３　${un}指導計画`,
+  `　・観点別評価規準の表：「知識・技能」「思考・判断・表現」「主体的に学習に取り組む態度」の3列に、${un}全体の評価規準を書く。`,
+  '　・時ごとの計画表：「時」「ねらい」「学習活動」「評価規準、指導・援助」の4列にする。',
+  '　　- 時：丸数字の番号とその時間の小題（例：「③〇〇〇〇」）。本時の行には（本時）と書く。',
+  '　　- ねらい：「〜を通して、〜に気づき、〜ことができる。」の1文',
+  '　　- 学習活動：その時間の課題（問い）を枠で囲み、活動を「○」で並べる。',
+  '　　- 評価規準、指導・援助：指導・援助を「・」で書き、その下に《観点》と評価規準（文末「〜している。」）を書く。規準は1つが基本で、2つまで。',
+  '４　本時のねらい',`５　本時の展開（${cur||'〇'}／${hours||'〇'}時）`,...tbl)}
+ else p(`１　${un}名`,'２　本時のねらい',`３　本時の展開（${cur||'〇'}／${hours||'〇'}時）`,...tbl);
+ p('　・行頭の「・」「○」は文字として入れる。','');
+ if(T){p('# 教科書の写真の使い方',
+  '- このプロンプトと一緒に、教科書の写真を添付している。写真は、本時の内容を確かめる資料として使う。',
+  '- 写真から読み取れない所や不鮮明な所は【判読不可】と書き、推測で補わない。本時と関係のない写真や、足りないページがあれば、そのことを伝える。');
+  if(T.fill)p(`- 補完：【未入力】の項目は、まず教科書の内容（課題、問題、活動、用語、図や具体物など）をもとに補う。`);
+  if(T.fix)p('- 修正：入力した内容と教科書の内容が食い違う所（単元名、時数、扱う数値・用語・単位、学習の順序など）は、教科書に合わせて直す。授業者があえて変えた可能性がある所は、直さずに入力のままにする。');
+  if(T.improve)p(`- 改善：教科書の問題・図・活動の流れをもとに、発問、具体物や教具の使い方、${ji}がつまずきやすい所への手立てなど、本時の展開をよりよくする工夫を取り入れる。`);
+  p('- 教科書の文章や問題文を長く書き写さない。問題は「教科書p.〇の□番」のように場所で示すか、要点を自分の言葉で短く書く。図や写真は複製しない。','')}
+ p('# 穴埋め用テンプレートの使い方',
+ `- このプロンプトと一緒に添付したWordファイル「${tplName()}」の〔　〕を埋めて、Wordファイルで返す。新しいファイルを一から作らない。`,
+ '- 〔　〕は括弧ごと中身に置き換え、〔　〕を1つも残さない。〔　〕の中の言葉は、そこに書く内容の目印である。',
+ '- 入力がない日時・場所・授業者・指導教諭の欄や、分からずに書けない所は、〔　〕だけを消して空欄にする。',
+ '- 表の行が足りないときは、同じ形の行を複製して増やす。1つのマスの中で段落（行）を増やすのはよい。活動や反応の数は〔　〕の数に合わせなくてよく、必要なだけ段落を増やす。',
+ '- 「予想される考えの例」の〔　〕の所には、罫線のある小さな表を入れてもよい。',
+ '- 列の数・列幅・罫線の枠・フォント・文字の大きさ・色を変えない。枠（1マスの小さな表）は、中に文字を書き込むだけにし、増やしたり消したりしない。',
+ '- ファイルを読み書きできない場合は、そのことを伝えたうえで、テンプレートと同じ見出し・表の構成で内容を文章で示す。','',
+ '# 進め方（この順に行う）');
+ let st=1;
+ if(T)p(`${st++}. まず、添付した教科書の写真から読み取った内容（ページ、単元名、課題やめあて、主な問題・活動、用語、図や具体物）を箇条書きで短く示す。`);
+ p(`${st++}. ${T?'次に':'まず'}、完成版の内容を見出しの順にすべて文章で示す（表は表の形で示す）。`);
+ p(`${st++}. ${[T&&T.fill?'教科書から補った主な所の一覧':'',T&&T.fix?'入力と教科書の食い違いの一覧（「入力：〜／教科書：〜／直した内容：〜」の形）':'',T&&T.improve?'教科書をもとに改善した点とその理由（3つ以内）':'',S.user==='teacher'?'':'本時の展開の組み立ての意図（3つ以内、学ぶ参考として）','分からずに空欄にした所や、授業者に確かめてほしい所の一覧'].filter(Boolean).join('と、')}を示す。これらの一覧は回答の中だけで示し、指導案の本文には印を付けない。`);
+ p(`${st++}. 次の出力前チェックを1項目ずつ確かめ、「OK」か「直した（どこをどう直したか）」を示す。`,
+ '   □ 見出しと番号が「出力形式」のとおりで、足したり消したりした項目がない',
+ '   □ 表題と、日時・場所・授業者・指導教諭の欄が残っている',
+ `   □ 本時の展開の過程名が${PQ}になっている`,
+ `   □ 本時の課題・本時のまとめ・振り返りの記述例・評価規準と評価方法が枠で囲まれている`,
+ `   □ 各活動の下に予想される${ji}の反応があり、学習活動の列に大きな空白がない`,
+ '   □ 留意点が短い文（1項目40字程度、全体で5〜7項目）になっている',
+ `   □ 本時の評価規準が${N}つで、観点が指定どおり、文末が「〜している。」になっている`,
+ `   □ 振り返りの記述例が評価規準の数（${N}つ）だけあり、100字程度になっている`,
+ '   □ 本時のねらいが「〜を通して、〜に気づき、〜ことができる。」の1文で、100字程度になっている');
+ if(s)p('   □ 単元指導計画の各時のねらいも同じ型になっている');
+ p(`   □ 呼び方が「${ji}」「${un}」にそろっている`,'   □ 〔　〕の消し忘れがない','   □ 色・網掛けなどの装飾がない','   □ 入力にない事実を作っていない（分からない所は空欄にしている）');
+ if(T)p('   □ 指導案の本文に、教科書から補った・直した・改善したことを示す印を付けていない','   □ 教科書の文章や問題文を長く書き写していない');
+ p(`${st++}. 最後に「最初に守るルール」と「出力形式」を読み直してから、テンプレートを埋めたWordファイルを返す。`);
+ return out.join('\n')}
+
+function rbViews(){return VIEWS.filter((v,i)=>S.rb['v'+i])}
+function genRubric(){const L=lab(),ji=L.ji,un=L.unit,r=S.rb,views=rbViews(),lv=r.levels==='4',paste=r.src==='paste',honji=r.scope!=='unit';
+ const ml=x=>String(x).trim().replace(/\n+/g,'\n    ');
+ const LV=lv?[['S','「十分満足できる」状況の中でも、特に質の高い姿'],['A','「十分満足できる」状況'],['B','「おおむね満足できる」状況'],['C','「努力を要する」状況']]:[['A','「十分満足できる」状況'],['B','「おおむね満足できる」状況'],['C','「努力を要する」状況']];
+ const LN=LV.map(x=>x[0]);
+ const out=[];const p=(...a)=>out.push(...a);
+ p('# 最初に守るルール（最後に出力する直前に、もう一度読み直すこと）',
+ `1. ${paste?'下に貼り付けた':'このプロンプトと一緒に添付した'}指導案の目標・評価規準・学習活動に沿って作る。指導案にない活動や評価の場面を前提にしない。`,
+ '2. 観点の名前は「知識・技能」「思考・判断・表現」「主体的に学習に取り組む態度」を使う。',
+ '3. 文字色・網掛け・ハイライトなどの装飾は使わない。【要確認】などの印も書かない。',
+ '4. 分からない所は推測で作らず、回答の最後に一覧で伝える。','',
+ '# 役割',`あなたは${S.school}の学習評価に詳しい指導主事です。現行の学習指導要領と、国立教育政策研究所「『指導と評価の一体化』のための学習評価に関する参考資料」の考え方をふまえて、${S.user==='teacher'?'現職教員が授業ですぐに使える評価規準とルーブリックづくりを支援します。':'教育実習生や教職課程の学生の評価規準づくりを支援します。'}`,'',
+ '# 前提情報',
+ `- もとにする指導案：${paste?'下の「指導案の本文」に貼り付けたもの':'このプロンプトと一緒に添付したファイル'}`,
+ `- 学校種：${S.school}（呼び方は「${ji}」）`,
+ `- 学年・教科・${un}名：${r.info.trim()?ml(r.info):'指導案から読み取る'}`,
+ `- 評価の対象：${honji?'本時（指導案の本時の展開）':`${un}全体（${un}の評価規準と、${un}指導計画の各時）`}`,
+ `- 観点：${views.length?views.join('、'):'（未選択：指導案で評価に使われている観点を使う）'}`,
+ `- 段階：${LV.length}段階（${LV.map(x=>`${x[0]}：${x[1]}`).join('、')}）`);
+ if(r.note.trim())p(`- 重点を置きたいこと・補足：${ml(r.note)}`);
+ p('','# 依頼',`指導案をもとに、${honji?'本時':un+'全体'}の評価規準と、${r.style==='kijun'?'評価規準ごとの判断の目安':'ルーブリック'}を作成してください。`,'',
+ '# 条件',
+ `- 評価規準は、指導案に書かれた評価規準と一致させる。指導案にない場合は、学習指導要領の内容と指導案の目標から作る。`,
+ '- 文末は、「知識・技能」「思考・判断・表現」は「〜している。」、「主体的に学習に取り組む態度」は「〜しようとしている。」とする。',
+ `- 「おおむね満足できる」状況（B）を基準にする。Bは評価規準を満たした姿として書く。`,
+ `- ${lv?'SとA':'A'}は、Bと同じ観点の中で、考えの深まりや広がり、根拠の確かさなど、質の高まりを具体的な姿で書く。「たくさん」「多く」のような量の違いだけで差をつけない。`,
+ `- Cは、Bに届いていない具体的な姿と、Bに引き上げるための指導の手立てを書く。`,
+ `- どの段階も、${ji}の発言、ワークシートの記述、作品、行動など、見取ることができる具体的な姿で書く。`,
+ '- 「主体的に学習に取り組む態度」は、粘り強く取り組もうとする側面と、自らの学習を調整しようとする側面の両方から書く。');
+ if(honji)p(`- 本時が対象なので、指導案の本時の展開の中で見取れる姿に限る。選んだ観点のうち、本時に評価場面がない観点は、そのことを回答の最後に伝える。`);
+ else p(`- ${un}全体が対象なので、${un}の評価規準のほか、${un}指導計画のどの時間で、どの観点を評価するかも示す。`);
+ if(r.method)p('- 観点ごとに、評価する場面（どの学習活動で）と評価方法（ワークシートの記述、行動観察、作品、発言など）を示す。');
+ if(r.self)p(`- ${ji}が使う自己評価用のルーブリックも別に作る。${ji}の学年に合った平易な言葉で、「〜できた」の形で書く。`);
+ p(`- 呼び方は「${ji}」を使い、「単元」「題材」などの言い方は指導案に合わせる。文体はである調で書く。`,'',
+ '# 出力形式');
+ if(r.style==='kijun'){p('観点ごとに、次の項目を順に書く。','　・評価規準',...[...LV].sort((a,b)=>'BASC'.indexOf(a[0])-'BASC'.indexOf(b[0])).map(x=>x[0]==='C'?`　・C（${x[1]}）の${ji}の姿と、Bに引き上げるための手立て`:`　・${x[0]}（${x[1]}）と判断する${ji}の具体的な姿`));if(r.method)p('　・評価する場面と評価方法')}
+ else p(`表にする。行に観点、列に「評価規準」「${LN.join('」「')}」${r.method?'「評価場面・方法」':''}を並べる。Cの欄には、その姿とBへの手立ての両方を書く。`);
+ if(r.self)p(`そのあとに、${ji}用の自己評価ルーブリックを表で書く（行に観点、列に${LN.join('・')}）。`);
+ p(r.out==='word'?'最後に、内容をWordファイル（A4縦、ＭＳ明朝、黒一色、罫線の表）にして返す。見出しと表以外の飾りは付けない。':'表は回答の中に、表の形で示す。','',
+ '# 進め方（この順に行う）',
+ '1. まず、指導案から読み取った内容（単元名、本時のねらい、評価規準、評価に使える学習活動）を箇条書きで短く示す。',
+ `2. 次に、評価規準と${r.style==='kijun'?'判断の目安':'ルーブリック'}を示す。`,
+ '3. 次のチェックを1項目ずつ確かめ、「OK」か「直した（どこをどう直したか）」を示す。',
+ '   □ Bが、指導案の評価規準と一致している',
+ `   □ ${lv?'S・A':'A'}とCが、Bと同じ観点の中で、見取ることができる具体的な姿になっている`,
+ '   □ 段階の違いが、量の違いだけになっていない',
+ '   □ 文末が「〜している。」「〜しようとしている。」になっている',
+ `   □ 選んだ観点（${views.length?views.join('、'):'指導案の観点'}）と段階の数（${LV.length}段階）になっている`,
+ '   □ 指導案にない活動や評価の場面を前提にしていない',
+ '   □ 装飾や【要確認】などの印がない',
+ `4. 分からなかった所や、授業者に確かめてほしい所を一覧で示す。${S.user==='teacher'?'':'あわせて、評価規準と各段階の書き分けのポイントを3つ以内で説明する。'}`);
+ if(r.out==='word')p('5. 最後に「最初に守るルール」を読み直してから、Wordファイルを返す。');
+ if(paste)p('','# 指導案の本文',r.text.trim()?r.text.trim():'（未入力）');
+ return out.join('\n')}
+function rbRequired(){const m=[];if(S.rb.src==='paste'&&!S.rb.text.trim())m.push(['指導案の本文',6]);if(!rbViews().length)m.push(['観点（1つ以上）',6]);return m}
+
+function renderFinal(){$('#dlMsg').textContent='';$('#copyMsg').textContent='';const rub=S.mode==='rubric';$('#tplCard').hidden=rub;const req=rub?rbRequired():required();$('#reqBox').hidden=!req.length;$('#reqList').innerHTML=req.map(([t,st])=>`<li>${esc(t)}<button type="button" data-go="${st}">入力する</button></li>`).join('');
+ const o=rub?[]:optionals();$('#optCard').hidden=!o.length;$('#optList').innerHTML=o.map(([k,t])=>`<div class="r"><span>${esc(t)}</span><select data-opt="${k}" aria-label="${esc(t)}の扱い"><option value="ai"${choice(k)==='ai'?' selected':''}>AIに提案させる</option><option value="omit"${choice(k)==='omit'?' selected':''}>省略する</option></select></div>`).join('');
+ if(!edited)$('#out').value=gen();$('#editedNote').hidden=!edited;
+ $('#tplHint').textContent=`${sa()?'細案':'略案'}の書式どおりに作り、中身を〔　〕で空けたWordファイル（${tplName()}）です。プロンプトと一緒にAIに添付すると、AIは〔　〕を埋めて返します。`}
+
+/*DOCX*/
+const X=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const BD=['top','left','bottom','right','insideH','insideV'].map(s=>`<w:${s} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('');
+const box=(w,ts)=>`<w:tbl><w:tblPr><w:tblW w:w="${w}" w:type="dxa"/><w:tblBorders>${BD}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="28" w:type="dxa"/><w:left w:w="57" w:type="dxa"/><w:bottom w:w="28" w:type="dxa"/><w:right w:w="57" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${w}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr>${ts.map(t=>para(t)).join('')}</w:tc></w:tr></w:tbl>`+para('',{tiny:1});
+function para(t,o={}){return `<w:p><w:pPr>${o.keep?'<w:keepNext/>':''}<w:spacing w:before="${o.before||0}" w:after="${o.after||0}"/>${o.ind?`<w:ind w:left="${o.ind}"/>`:''}${o.jc?`<w:jc w:val="${o.jc}"/>`:''}${o.tiny?'<w:rPr><w:sz w:val="8"/><w:szCs w:val="8"/></w:rPr>':''}</w:pPr>${t?`<w:r><w:rPr>${o.b?'<w:b/><w:bCs/>':''}${o.sz?`<w:sz w:val="${o.sz}"/><w:szCs w:val="${o.sz}"/>`:''}</w:rPr><w:t xml:space="preserve">${X(t)}</w:t></w:r>`:''}</w:p>`}
+const BDF=['top','left','bottom','right','insideV'].map(s=>`<w:${s} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('')+'<w:insideH w:val="nil"/>';
+function table(ws,rows,copt=[],to={}){
+ return `<w:tbl><w:tblPr><w:tblW w:w="${ws.reduce((a,b)=>a+b,0)}" w:type="dxa"/><w:tblBorders>${to.flow?BDF:BD}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="28" w:type="dxa"/><w:left w:w="85" w:type="dxa"/><w:bottom w:w="28" w:type="dxa"/><w:right w:w="85" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${ws.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`+
+ rows.map((r,i)=>`<w:tr><w:trPr>${i===0||!to.flow?'<w:cantSplit/>':''}${i===0?'<w:tblHeader/>':''}</w:trPr>${r.map((c,j)=>{const o=copt[j]||{};return `<w:tc><w:tcPr><w:tcW w:w="${ws[j]}" w:type="dxa"/>${to.flow&&i===0?'<w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tcBorders>':''}${o.mar!=null?`<w:tcMar><w:left w:w="${o.mar}" w:type="dxa"/><w:right w:w="${o.mar}" w:type="dxa"/></w:tcMar>`:''}${i===0||o.vc?'<w:vAlign w:val="center"/>':''}</w:tcPr>${c||para('')}</w:tc>`}).join('')}</w:tr>`).join('')+'</w:tbl>'}
+function tplBody(S,L){const P=procs(S),B='〔　〕',s=S.kind!=='ryakuan',N=+S.critN||1,hours=parseInt(S.hours)||0,n=Math.min(hours||5,20),cur=parseInt(S.current)||0;
+ const v=x=>String(x||'').trim()||B,ji=L.ji,un=L.unit,H=t=>para(t,{b:1,before:160,keep:1}),hd=t=>para(t,{b:1,jc:'center'});
+ let b=para(titleText(),{b:1,sz:28,jc:'center',after:160});
+ [['日　　時',S.date],['場　　所',S.place],['授 業 者',S.teacher],['指導教諭',S.mentor]].forEach(([k,x])=>b+=para(k+'　'+v(x),{ind:5400}));
+ let no=1;b+=H(`${zen(no++)}　${un}名　${v(S.unitName)}`);
+ if(s){b+=H(`${zen(no++)}　指導の立場`);
+  [`(1) ${un}観`,`(2) ${ji}観`,'(3) 指導観'].forEach((t,i)=>b+=para(t,{keep:1,ind:105,before:i?80:0})+para(`〔${t.slice(4)}〕`,{ind:315}));
+  b+=H(`${zen(no++)}　${un}指導計画（全${hours||'〔　〕'}時間）`);
+  b+=table([3402,3402,3402],[VIEWS.map(hd),VIEWS.map(()=>para(B))]);
+  b+=para('');
+  const rows=[['時','ねらい','学習活動','評価規準、指導・援助'].map(hd)];
+  for(let i=1;i<=n;i++)rows.push([para(circ(i)+'〔小題〕')+(i===cur?para('（本時）'):''),para('〔ねらい〕'),box(3130,['〔その時間の課題〕'])+para('○〔活動〕')+para('○〔活動〕'),para('・〔指導・援助〕')+para('《〔観点〕》')+para('〔評価規準〕')]);
+  b+=table([1300,2700,3300,2906],rows)}
+ b+=H(`${zen(no++)}　本時のねらい`)+para('〔本時のねらい〕',{ind:315});
+ b+=H(`${zen(no++)}　本時の展開（${cur||'〔　〕'}／${hours||'〔　〕'}時）`);
+ let fb='',ev='';for(let i=0;i<N;i++){const vw=S.crits[i]?.view||'〔観点〕';fb+=para(`＜${vw}＞`)+box(7308,['〔規準を満たした'+ji+'の記述例〕']);ev+=box(2154,[`《${vw}》〔評価規準〕`,'（評価方法）〔　〕'])}
+ b+=table([404,7478,2324],[['過程',`${ji}の主な学習活動`,'留意点'].map(hd),
+  [para(P[0],{jc:'center'}),para('１　〔活動〕',{b:1})+para(`・〔予想される${ji}のつぶやき・反応〕`)+para(`・〔予想される${ji}のつぶやき・反応〕`)+para('２　〔本時の課題をつかむ〕',{b:1})+box(7308,['〔本時の課題〕']),para('・〔留意点〕')+para('・〔留意点〕')],
+  [para(P[1],{jc:'center'}),para('３　〔活動〕',{b:1})+para(`・〔予想される${ji}の反応〕`)+para(`〔予想される${ji}の考えの例（小さな表や①②…の手順で示す）〕`)+para('４　〔交流などの活動〕',{b:1})+para(`・〔予想される${ji}の発言〕`)+para(`・〔予想される${ji}の発言〕`)+para(`・〔予想される${ji}の発言〕`),para('・〔留意点〕')+para('・〔留意点〕')+para('・〔つまずいた'+ji+'への手立て〕')],
+  [para(P[2],{jc:'center'}),para('５　〔本時のまとめをする〕',{b:1})+box(7308,['〔本時のまとめ〕'])+para('６　本時の振り返りをする。',{b:1})+fb,para('・〔留意点〕')+ev]],[{mar:0}],{flow:1});
+ return b+para('')}
+function docxFiles(body){const W='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',hd='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+ return [['[Content_Types].xml',hd+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>'],
+ ['_rels/.rels',hd+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+ ['word/_rels/document.xml.rels',hd+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>'],
+ ['word/settings.xml',hd+`<w:settings ${W}><w:defaultTabStop w:val="840"/><w:characterSpacingControl w:val="compressPunctuation"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`],
+ ['word/styles.xml',hd+`<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Century" w:hAnsi="Century" w:eastAsia="ＭＳ 明朝" w:cs="Century"/><w:color w:val="000000"/><w:kern w:val="2"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-US" w:eastAsia="ja-JP" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl w:val="0"/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="a"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="table" w:default="1" w:styleId="a1"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="99" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="99" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>`],
+ ['word/document.xml',hd+`<w:document ${W}><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="567" w:footer="567" w:gutter="0"/><w:cols w:space="425"/></w:sectPr></w:body></w:document>`]]}
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function zip(files){const enc=new TextEncoder(),parts=[],cen=[];let off=0;
+ for(const[name,str]of files){const nb=enc.encode(name),d=enc.encode(str),c=crc(d),h=new DataView(new ArrayBuffer(30)),e=new DataView(new ArrayBuffer(46));
+  h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x800,true);h.setUint16(12,0x21,true);h.setUint32(14,c,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,nb.length,true);
+  e.setUint32(0,0x02014b50,true);e.setUint16(4,20,true);e.setUint16(6,20,true);e.setUint16(8,0x800,true);e.setUint16(14,0x21,true);e.setUint32(16,c,true);e.setUint32(20,d.length,true);e.setUint32(24,d.length,true);e.setUint16(28,nb.length,true);e.setUint32(42,off,true);
+  parts.push(new Uint8Array(h.buffer),nb,d);cen.push(new Uint8Array(e.buffer),nb);off+=30+nb.length+d.length}
+ const cs=cen.reduce((a,b)=>a+b.length,0),z=new DataView(new ArrayBuffer(22));z.setUint32(0,0x06054b50,true);z.setUint16(8,files.length,true);z.setUint16(10,files.length,true);z.setUint32(12,cs,true);z.setUint32(16,off,true);
+ return new Blob([...parts,...cen,new Uint8Array(z.buffer)])}
+/*END*/
+
+/* ---------- ダウンロード・コピー ---------- */
+let DL=null;try{const u=window.claude&&window.claude.use&&window.claude.use('downloads');if(u&&u.then)u.then(d=>{DL=d},()=>{})}catch(e){}
+async function saveFile(name,blob){const m=$('#dlMsg');m.className='msg';
+ if(DL){try{await DL.save({filename:name,data:blob});m.textContent='保存しました：'+name;m.className='msg ok'}catch(e){m.textContent=e&&e.code==='declined'?'保存を取り消しました。':`この画面ではファイルを保存できませんでした（${e&&e.code||'エラー'}）。`}return}
+ try{const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);m.textContent='ダウンロードを始めました：'+name;m.className='msg ok'}catch(e){m.textContent='ダウンロードできませんでした。'}}
+
+/* ---------- イベント ---------- */
+function onInput(e){const t=e.target,k=t.dataset.k;
+ if(t.dataset.opt){S.opt[t.dataset.opt]=t.value;if(!edited)$('#out').value=gen();save();return}
+ if(t.id==='out'){edited=true;$('#editedNote').hidden=false;save();return}
+ if(!k)return;if(t.type==='radio'&&!t.checked)return;
+ setP(S,k,t.type==='checkbox'?t.checked:t.value);
+ if(k==='tb.use')renderTb();
+ if(k==='school'){renderSelects();renderLabels();renderCrits()}
+ if(k==='subject'){S.kamoku='';S.kamokuOther=false;renderSelects();renderLabels()}
+ if(k==='kind'){renderLabels()}
+ if(k==='hours'||k==='current'){if(e.type==='change'||k==='current')renderPlan()}
+ if(k==='critN')renderCrits();
+ if(k==='actsMode')renderActs();
+ if(k==='proc')renderProc();
+ if(k.startsWith('aim.'))renderAim();
+ if(['jittai','kanzai','shidokan'].includes(k))pii(k);
+ if(k==='kind'&&e.type==='change'&&S.mode!=='rubric'){renderSteps();setTimeout(()=>{S.step=1;show()},180)}
+ if(k==='mode'||k==='user'||k==='rb.src'||k==='rb.style'){if(k==='mode'){edited=false;$('#out').value=''}renderMode();renderSteps()}
+ if(k==='school')renderSchool();
+ save()}
+document.addEventListener('input',onInput);
+document.addEventListener('change',e=>{if(e.target.type==='checkbox'&&e.target.dataset.k){return}if(e.target.type==='radio'||e.target.tagName==='SELECT'||e.target.dataset.k==='hours')onInput(e)});
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g){S.step=+g.dataset.go;show()}});
+$('#kamokuSel').addEventListener('change',e=>{const v=e.target.value;if(v==='__other'){S.kamokuOther=true;if((KAMOKU[S.subject]||[]).includes(S.kamoku))S.kamoku=''}else{S.kamokuOther=false;S.kamoku=v}renderSelects();if(S.kamokuOther)$('#kamoku').focus();save()});
+$('#prevBtn').onclick=()=>{const f=flow();S.step=f[Math.max(0,f.indexOf(S.step)-1)];show()};
+$('#nextBtn').onclick=()=>{const f=flow();S.step=f[Math.min(f.length-1,f.indexOf(S.step)+1)];show()};
+$('#regen').onclick=()=>{edited=false;$('#out').value=gen();$('#editedNote').hidden=true;save();$('#copyMsg').textContent='入力内容から作り直しました。'};
+$('#copyBtn').onclick=async()=>{const t=$('#out').value,m=$('#copyMsg');
+ try{await navigator.clipboard.writeText(t);m.textContent=S.mode==='rubric'?`コピーしました。AIのチャット欄に貼り付け${S.rb.src==='paste'?'':'、指導案のファイルを添付し'}て送ってください。`:`コピーしました。AIのチャット欄に貼り付け、テンプレート${S.tb&&S.tb.use?'と教科書の写真':''}を添付して送ってください。`;m.className='msg ok'}
+ catch(err){const o=$('#out');o.focus();o.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}m.textContent=ok?'コピーしました。':'自動でコピーできませんでした。文章が選ばれた状態なので、Ctrl+C（⌘+C）でコピーしてください。';m.className=ok?'msg ok':'msg'}};
+$('#dlBtn').onclick=()=>saveFile(tplName(),zip(docxFiles(tplBody(S,lab()))));
+let resetArmed=0;$('#resetBtn').onclick=e=>{if(Date.now()-resetArmed>4000){resetArmed=Date.now();e.target.textContent='もう一度押すと入力を消去';setTimeout(()=>e.target.textContent='新しく作る',4000);return}
+ S=blank();edited=false;$('#out').value='';e.target.textContent='新しく作る';resetArmed=0;renderAll()};
+$('#sampleBtn').onclick=()=>{S=Object.assign(blank(),JSON.parse(JSON.stringify(SAMPLE)));edited=false;renderAll();$('#savedNote').textContent='サンプル（小学校2年 算数「長さ」の架空の入力例）を読み込みました。'};
+renderAll();
+}
+</script>
+</body>
+</html>
